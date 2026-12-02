@@ -103,6 +103,14 @@ jobs:
           CACHE_TAG: ${{ inputs.cache_tag }}
         run: |
           set -euo pipefail
+          # Preserve git commit mtime on photon sidecar lockfile so cached npm ci layers
+          # are not treated as stale by sidecar_paths._lock_newer_than_install().
+          if [ -f plugins/platforms/photon/sidecar/package-lock.json ]; then
+            lock_ts="$(git log -1 --format=%ct -- plugins/platforms/photon/sidecar/package-lock.json)"
+            if [ -n "$lock_ts" ]; then
+              touch -d "@${lock_ts}" plugins/platforms/photon/sidecar/package-lock.json
+            fi
+          fi
           printf '\n%s\n%s\n%s\n' '**/__pycache__' '**/*.py[cod]' '**/.boringcache.toml' >> .dockerignore
           cat > .boringcache.toml <<EOF
           [adapters.docker]
