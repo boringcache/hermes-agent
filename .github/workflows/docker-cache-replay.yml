@@ -71,6 +71,7 @@ jobs:
       - name: Write install stamp
         if: steps.gate.outputs.skip != 'true'
         env:
+          PYTHONDONTWRITEBYTECODE: "1"
           TARGET_COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
@@ -92,6 +93,8 @@ jobs:
 
       - name: Reject profile exports in the build context
         if: steps.gate.outputs.skip != 'true'
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: python3 scripts/ci/check_profile_archive_boundary.py
 
       - name: Set the Docker cache plan
@@ -100,7 +103,7 @@ jobs:
           CACHE_TAG: ${{ inputs.cache_tag }}
         run: |
           set -euo pipefail
-          printf '\n%s\n' '**/.boringcache.toml' >> .dockerignore
+          printf '\n%s\n%s\n%s\n' '**/__pycache__' '**/*.py[cod]' '**/.boringcache.toml' >> .dockerignore
           cat > .boringcache.toml <<EOF
           [adapters.docker]
           tag = "${CACHE_TAG}"
