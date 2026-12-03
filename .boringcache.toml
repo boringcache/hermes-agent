@@ -1,0 +1,17 @@
+[profiles.windows-arm64-cargo]
+entries = ["cargo-registry-cache", "cargo-registry-index", "cargo-git-db"]
+
+[entries.cargo-registry-cache]
+tag = "hermes-windows-arm64-cargo-crates"
+
+[entries.cargo-registry-index]
+tag = "hermes-windows-arm64-cargo-index"
+
+[entries.cargo-git-db]
+tag = "hermes-windows-arm64-cargo-git"
+
+[adapters.cargo]
+tag = "hermes-windows-arm64-cargo"
+compiler-cache = "sccache"
+profiles = ["windows-arm64-cargo"]
+no-git = true

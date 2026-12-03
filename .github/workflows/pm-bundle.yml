@@ -12,6 +12,8 @@ name: PM Bundle
 # mismatches, before anything ships.
 
 on:
+  push:
+    branches: [hermes-windows-cargo-cache]
   workflow_dispatch:
     inputs:
       ref:
@@ -56,6 +58,7 @@ concurrency:
 
 jobs:
   bundle:
+    if: github.repository != 'boringcache/hermes-agent' || github.ref != 'refs/heads/hermes-windows-cargo-cache'
     name: bundle ${{ matrix.target.label }}
     runs-on: ${{ matrix.target.runner }}
     # Leave time for setup, cache saves and smoke tests around the wheel build.
@@ -143,5 +146,85 @@ jobs:
 
       - name: Smoke test the relocated payload (native launchers)
         if: ${{ !startsWith(matrix.target.label, 'linux-') }}
+        shell: bash
+        run: bash scripts/smoke-payload.sh build/agent-payload
+
+  windows-arm64-cargo:
+    if: github.repository == 'boringcache/hermes-agent' && github.ref == 'refs/heads/hermes-windows-cargo-cache'
+    name: Bundle Windows ARM64
+    runs-on: windows-11-vs2026-arm
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: hermes
+    steps:
+      - name: Checkout the Cargo cache plan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: cargo-cache-plan
+          sparse-checkout: .boringcache.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Checkout Hermes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: hermes
+          ref: ${{ inputs.ref || '766f714d74665331603d0926e058cf45617905f1' }}
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up Cargo home
+        shell: pwsh
+        run: |
+          "CARGO_HOME=$env:RUNNER_TEMP/payload-cargo" >> $env:GITHUB_ENV
+          rustc -vV
+          cargo --version
+
+      - name: Restore native dependency candidates
+        uses: ./hermes/.github/actions/desktop-build-cache
+        with:
+          phase: restore
+          source: ${{ github.workspace }}/hermes
+          work: ${{ runner.temp }}/payload-job
+          cache: ${{ runner.temp }}/payload-inputs
+          producer: payload-test
+
+      - name: Cache Cargo dependencies and Rust compilation
+        uses: boringcache/one@f5471418715ef9fe2aefea9796820cd6336d0fc6 # v1.50.2
+        env:
+          BORINGCACHE_DEFAULT_WORKSPACE: ${{ vars.HERMES_DOCKER_CACHE_WORKSPACE }}
+        with:
+          mode: cargo
+          working-directory: cargo-cache-plan
+          trust-policy: publish
+          diagnostics: summary
+          fail-on-cache-error: true
+
+      - name: Prepare native payload dependencies
+        shell: bash
+        env:
+          PAYLOAD_WORK: ${{ runner.temp }}/payload-job
+          PAYLOAD_CACHE: ${{ runner.temp }}/payload-inputs
+          PYTHONUTF8: '1'
+        run: |
+          python -S -B scripts/bundles/native_build.py --prepare-only \
+            --source "$GITHUB_WORKSPACE/hermes" --work "$PAYLOAD_WORK" --cache "$PAYLOAD_CACHE" \
+            --out "$GITHUB_WORKSPACE/hermes/build/agent-payload" --ref HEAD
+
+      - name: Assemble the prepared payload
+        shell: bash
+        run: |
+          python -S -B scripts/bundles/native_build.py \
+            --prepared "$GITHUB_WORKSPACE/hermes/build/agent-payload.prepared.json"
+
+      - name: Smoke test the relocated payload
         shell: bash
         run: bash scripts/smoke-payload.sh build/agent-payload
