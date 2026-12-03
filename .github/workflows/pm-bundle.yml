@@ -12,8 +12,6 @@ name: PM Bundle
 # mismatches, before anything ships.
 
 on:
-  push:
-    branches: [hermes-windows-cargo-cache]
   workflow_dispatch:
     inputs:
       ref:
@@ -54,7 +52,7 @@ permissions:
 # github.run_id so a parent rerun cannot kill this child mid-flight.
 concurrency:
   group: pm-bundle-${{ inputs.release == true && github.run_id || github.ref }}
-  cancel-in-progress: ${{ inputs.release != true }}
+  cancel-in-progress: ${{ inputs.release != true && github.ref != 'refs/heads/hermes-windows-cargo-cache' }}
 
 jobs:
   bundle:
