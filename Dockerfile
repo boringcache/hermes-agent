@@ -262,6 +262,7 @@ FROM system_base AS javascript_base
 COPY --link --from=javascript_tool_files /javascript-tools/ /
 ENV HERMES_PYTHON=/usr/local/bin/python3 CC=gcc CXX=g++
 RUN node --version && npm --version && pnpm --version && python3 --version
+COPY pm/lock.json pm/lock.json
 
 FROM runtime_base AS python_deps
 # ---------- Layer-cached Python dependency install ----------
