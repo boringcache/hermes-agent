@@ -44,7 +44,7 @@ RUN apt-get -o Acquire::Retries=3 update && \
     make install
 
 # Same digest as sqlite_build: the built libsqlite must match this libc.
-FROM debian:trixie-20261020@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308 AS runtime_base
+FROM debian:trixie-20261020@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308 AS system_base
 
 # Disable Python stdout buffering to ensure logs are printed immediately.
 # Do not write .pyc files at runtime: /opt/hermes is immutable in the
@@ -180,6 +180,8 @@ RUN useradd -u 10000 -m -d /opt/data hermes
 
 WORKDIR /opt/hermes
 
+FROM system_base AS runtime_base
+
 # ---------- Pinned toolchain from pm/lock.json (single authority) ----------
 # The image used to assemble uv from a second authority — an astral image
 # tag (ghcr.io/astral-sh/uv:0.11.6-python3.13-trixie) that had already
@@ -233,6 +235,33 @@ ENV HERMES_PYTHON=/usr/local/bin/python3
 # The standalone interpreter records its builder's clang toolchain;
 # native extensions must use the compiler installed in this image.
 ENV CC=gcc CXX=g++
+
+# Transfer only the pinned tool files to the JavaScript build stages. PM
+# sources, runtime metadata and the Python environment are separate inputs.
+FROM runtime_base AS javascript_tool_files
+RUN python3 - <<'PY'
+from pathlib import Path
+from shutil import copytree
+
+from pm import ensure, installed_package
+
+ensure("pnpm", explicit=True)
+output = Path("/javascript-tools")
+for name in ("python", "node", "npm", "pnpm"):
+    source = installed_package(name).path
+    copytree(source, output / source.relative_to("/"), symlinks=True)
+
+bin_dir = output / "usr/local/bin"
+bin_dir.mkdir(parents=True)
+for command in ("python3", "node", "npm", "npx"):
+    (bin_dir / command).symlink_to((Path("/usr/local/bin") / command).readlink())
+(bin_dir / "pnpm").symlink_to(installed_package("pnpm").binary)
+PY
+
+FROM system_base AS javascript_base
+COPY --link --from=javascript_tool_files /javascript-tools/ /
+ENV HERMES_PYTHON=/usr/local/bin/python3 CC=gcc CXX=g++
+RUN node --version && npm --version && pnpm --version && python3 --version
 
 FROM runtime_base AS python_deps
 # ---------- Layer-cached Python dependency install ----------
@@ -316,11 +345,7 @@ COPY assets/ assets/
 RUN /opt/hermes/.venv/bin/python -I scripts/generate_icons.py --source /opt/hermes --out /tmp/hermes-icons
 
 # Frontend dependencies never enter the runtime layers.
-FROM runtime_base AS frontend_build
-# pnpm installs the workspaces; nothing in the runtime image runs it, so only
-# the build stages (this one and webapp_build) stage it.
-RUN python3 -c 'from pathlib import Path; from pm import ensure, installed_package; ensure("pnpm", explicit=True); Path("/usr/local/bin/pnpm").symlink_to(installed_package("pnpm").binary)' && \
-    pnpm --version
+FROM javascript_base AS frontend_build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY web/package.json web/
 COPY ui-tui/package.json ui-tui/
@@ -346,9 +371,7 @@ RUN node scripts/build/tui.mjs --source /opt/hermes --out /opt/products/tui && \
 # The Webapp (the browser-hosted Desktop) builds through its source recipe,
 # which installs Desktop's dependencies in a private workspace. A stage of its
 # own so Desktop changes leave the TUI and dashboard layers cached.
-FROM runtime_base AS webapp_build
-RUN python3 -c 'from pathlib import Path; from pm import ensure, installed_package; ensure("pnpm", explicit=True); Path("/usr/local/bin/pnpm").symlink_to(installed_package("pnpm").binary)' && \
-    pnpm --version
+FROM javascript_base AS webapp_build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/desktop/package.json apps/desktop/
 COPY apps/desktop/scripts/build-webapp.mjs apps/desktop/scripts/
