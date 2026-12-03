@@ -197,6 +197,19 @@ jobs:
           cache: ${{ runner.temp }}/payload-inputs
           producer: payload-test
 
+      - name: Install sccache for Windows ARM64
+        shell: pwsh
+        run: |
+          $asset = 'sccache-v0.20.1-aarch64-pc-windows-msvc'
+          $zip = Join-Path $env:RUNNER_TEMP "$asset.zip"
+          Invoke-WebRequest "https://github.com/mozilla/sccache/releases/download/v0.20.1/$asset.zip" -OutFile $zip
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($sha -ne '9c289e040e49a2028518614cef410d8d6ccd1a8d74a0889e066a48cdd1459b67') {
+            throw 'sccache archive checksum mismatch'
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP $asset >> $env:GITHUB_PATH
+
       - name: Cache Cargo dependencies and Rust compilation
         uses: boringcache/one@f5471418715ef9fe2aefea9796820cd6336d0fc6 # v1.50.2
         env:
